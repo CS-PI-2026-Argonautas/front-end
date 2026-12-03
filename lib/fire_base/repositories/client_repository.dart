@@ -5,7 +5,7 @@ import 'package:frontend/fire_base/firestore_paths.dart';
 import 'package:frontend/fire_base/models/client.dart';
 import 'package:frontend/fire_base/models/address.dart';
 import 'package:frontend/fire_base/repositories/address_repository.dart';
-import 'package:frontend/fire_base/repositories/firestore_reading.dart'; 
+import 'package:frontend/fire_base/repositories/firestore_reading.dart';
 
 class ClientRepository {
   final FirebaseFirestore _db;
@@ -19,12 +19,13 @@ class ClientRepository {
   CollectionReference<Map<String, dynamic>> _enderecos(String clienteId) =>
       AddressRepository.colecao(_db, clienteId);
 
-  void _enviar(WriteBatch batch, String operacao) {
-    unawaited(
-      batch.commit().catchError((Object e) {
-        debugPrint('Firestore (client/$operacao): $e');
-      }),
-    );
+  Future<void> _enviar(WriteBatch batch, String operacao) async {
+    try {
+      await batch.commit();
+    } catch (e) {
+      debugPrint('Firestore ($operacao): $e');
+      rethrow;
+    }
   }
 
   List<Client> _ativos(QuerySnapshot<Map<String, dynamic>> snapshot) {
@@ -40,7 +41,8 @@ class ClientRepository {
 
   Stream<List<Client>> observar() => _clientes.snapshots().map(_ativos);
 
-  Future<List<Client>> listar() async => _ativos(await lerComFallback(_clientes));
+  Future<List<Client>> listar() async =>
+      _ativos(await lerComFallback(_clientes));
 
   Future<List<Client>> listarDoCache() async {
     try {
@@ -73,7 +75,7 @@ class ClientRepository {
       });
     }
 
-    _enviar(batch, 'cadastrar');
+    await _enviar(batch, 'cadastrar');
   }
 
   Future<void> atualizar(
@@ -103,7 +105,7 @@ class ClientRepository {
           'updated_at': agora,
           'deleted_at': null,
         });
-      } else if (!antigo.mesmosDados(endereco)) {
+      } else if (!antigo.hasSameData(endereco)) {
         batch.update(ref, {...endereco.toMap(), 'updated_at': agora});
       }
     }
@@ -116,7 +118,7 @@ class ClientRepository {
       });
     }
 
-    _enviar(batch, 'atualizar');
+    await _enviar(batch, 'atualizar');
   }
 
   Future<void> excluir(String id) async {
@@ -139,7 +141,7 @@ class ClientRepository {
       }
     }
 
-    _enviar(batch, 'excluir');
+    await _enviar(batch, 'excluir');
   }
 
   Future<void> restaurar(String id) async {
@@ -164,6 +166,6 @@ class ClientRepository {
       }
     }
 
-    _enviar(batch, 'restaurar');
+    await _enviar(batch, 'restaurar');
   }
 }

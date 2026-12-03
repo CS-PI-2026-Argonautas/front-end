@@ -1,42 +1,34 @@
+
 import 'package:flutter/material.dart';
+import 'package:frontend/fire_base/Enums/StatusOrderService.dart';
 import 'package:frontend/fire_base/services/client_service.dart';
 import 'package:frontend/fire_base/services/address_service.dart';
 import 'package:frontend/fire_base/models/address.dart';
+import 'package:frontend/fire_base/models/client.dart';
+import 'package:frontend/fire_base/models/os.dart';
+import 'package:frontend/ui/pages/os/service_order_state.dart';
 import 'package:frontend/ui/pages/person_registration/person_registration_address.dart';
 import 'package:frontend/ui/style/ColorScheme.dart' as custom_colors;
 import 'package:frontend/ui/style/inputDecorationStyles.dart';
 import 'package:frontend/ui/widgets/bottom_sheet/bottom_sheet.dart';
 import 'package:frontend/ui/widgets/fields/equipment_field.dart';
-import 'package:frontend/utils/data_os/address_formatter.dart';
+import 'package:frontend/ui/widgets/form/section_label.dart';
 import 'package:frontend/ui/pages/person_registration/person_registration.dart';
-import 'package:frontend/ui/pages/stand_in_page.dart';
 import 'package:frontend/fire_base/models/equipment.dart';
 import 'package:frontend/fire_base/services/equipment_service.dart';
 import 'package:frontend/ui/pages/equipment_data/equipment_data.dart';
 
 class DataOs extends StatefulWidget {
-  final DateTime? dataEntrada;
-  final DateTime? dataSaida;
-  final String? status;
-  final String? relatorio;
-
-  final ValueChanged<DateTime>? onDataEntradaChanged;
-  final ValueChanged<String>? onStatusChanged;
-  final ValueChanged<String>? onRelatorioChanged;
-  final ValueChanged<DateTime>? onDataSaidaChanged;
-
+  final ServiceOrderState serviceOrderState;
+  final VoidCallback? onChanged;
   final VoidCallback? avancarTab;
+  final ValueChanged<bool> onDadosObrigatoriosChanged;
 
   const DataOs({
     super.key,
-    this.dataEntrada,
-    this.dataSaida,
-    this.status,
-    this.relatorio,
-    this.onDataEntradaChanged,
-    this.onStatusChanged,
-    this.onRelatorioChanged,
-    this.onDataSaidaChanged,
+    required this.serviceOrderState,
+    required this.onDadosObrigatoriosChanged,
+    this.onChanged,
     this.avancarTab,
   });
 
@@ -44,66 +36,57 @@ class DataOs extends StatefulWidget {
   State<DataOs> createState() => _DataOsState();
 }
 
-class _DataOsState extends State<DataOs> {
-  Map<String, dynamic> _montarDadosOs() {
-    return {
-      'status': status,
-      'dataEntrada': dataEntrada,
-      'dataSaida': dataSaida,
-      'relatorio': relatorio,
-      'cliente': clienteSelecionado,
-      'endereco': _enderecoSelecionado,
-      'equipamento': _equipamentoSelecionado,
-    };
+class _DataOsState extends State<DataOs>
+    with AutomaticKeepAliveClientMixin<DataOs> {
+  @override
+  bool get wantKeepAlive => true;
+
+  ServiceOrder get _os => widget.serviceOrderState.serviceOrder;
+
+  void _editarOs(void Function(ServiceOrder) editar) {
+    setState(() => widget.serviceOrderState.applyUserEdit(editar));
   }
 
-  final EquipmentService _equipamentoService = EquipmentService();
   final colors = custom_colors.colorScheme;
-
+  final EquipmentService _equipamentoService = EquipmentService();
   final AddressService _enderecoService = AddressService();
-  Address? _enderecoSelecionado;
-
   final ClientService _clienteService = ClientService();
-  List<Map<String, dynamic>> clientesDisponiveis = [];
-  Map<String, dynamic>? clienteSelecionado;
-
-  dynamic _equipamentoSelecionado;
-
-  bool get _formHabilitado => clienteSelecionado != null;
-
-  late DateTime dataEntrada;
-  DateTime? dataSaida;
-  late String status;
-  late String relatorio;
-
   final _relatorioController = TextEditingController();
 
-  bool get _formValido {
-    return clienteSelecionado != null &&
-        _enderecoSelecionado != null &&
-        _equipamentoSelecionado != null &&
-        relatorio.trim().isNotEmpty;
-  }
+  List<Client> clientesDisponiveis = [];
 
   static const editableStatuses = [
-    'CANCELADA',
-    'EM_CONSERTO',
-    'EM_ORCAMENTO',
-    'ENTREGUE',
-    'PAGA',
+    ServiceOrderStatus.CANCELADA,
+    ServiceOrderStatus.EM_CONSERTO,
+    ServiceOrderStatus.EM_ORCAMENTO,
+    ServiceOrderStatus.ENTREGUE,
+    ServiceOrderStatus.PAGA,
   ];
+
+  bool get _formHabilitado => _os.client != null;
+
+  bool get _formValido =>
+      _os.client != null &&
+      _os.serviceAddress != null &&
+      _os.equipment != null &&
+      !_os.equipment!.isEmpty;
+
+  bool get _equipamentoBloqueado => _os.equipmentBlocked;
+
+  void _notificar() {
+    widget.onDadosObrigatoriosChanged(_formValido);
+    widget.onChanged?.call();
+  }
 
   @override
   void initState() {
     super.initState();
 
-    dataEntrada = widget.dataEntrada ?? DateTime.now();
-    dataSaida = widget.dataSaida;
+    _relatorioController.text = _os.report;
 
-    status = widget.status ?? 'EM_CONSERTO';
-
-    relatorio = widget.relatorio ?? '';
-    _relatorioController.text = relatorio;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _notificar();
+    });
 
     _carregarClientes();
   }
@@ -114,35 +97,72 @@ class _DataOsState extends State<DataOs> {
     super.dispose();
   }
 
-  @override
-  void didUpdateWidget(covariant DataOs oldWidget) {
-    super.didUpdateWidget(oldWidget);
+  Map<String, dynamic> _montarDadosOs() {
+    return {
+      'status': _os.status.name,
+      'equipamento_bloqueado': _equipamentoBloqueado,
+      'dataEntrada': _os.entryDate,
+      'dataSaida': _os.exitDate,
+      'relatorio': _os.report,
+      'cliente': _os.client?.toFirestore(),
+      'endereco': _os.serviceAddress?.toFirestore(),
+      'equipamento': _os.equipment?.toFirestore(),
+    };
+  }
 
-    if (widget.status != oldWidget.status && widget.status != null) {
-      setState(() {
-        status = widget.status!;
-      });
+  ServiceOrderEquipment _equipamentoDe(Object? dados) {
+    if (dados is ServiceOrderEquipment) {
+      return dados;
     }
+
+    if (dados is Equipment) {
+      return ServiceOrderEquipment(
+        brand: dados.brand,
+        model: dados.model,
+        serialNumber: dados.serialNumber,
+      );
+    }
+
+    return ServiceOrderEquipment.fromMap(
+      Map<String, dynamic>.from(dados as Map),
+    );
+  }
+
+  Map<String, dynamic>? get _equipamentoParaSecao {
+    final equipamento = _os.equipment;
+
+    if (equipamento == null || equipamento.isEmpty) {
+      return null;
+    }
+
+    return equipamento.toFirestore();
+  }
+
+  String _formatarEnderecoServico(ServiceAddress e) {
+    final numero = (e.number == null || e.number!.isEmpty)
+        ? ''
+        : ', ${e.number}';
+
+    final complemento = (e.complement == null || e.complement!.isEmpty)
+        ? ''
+        : ', ${e.complement}';
+
+    return '${e.street}$numero$complemento - ${e.city}/${e.state}';
   }
 
   bool _validarFormulario() {
-    if (clienteSelecionado == null) {
+    if (_os.client == null) {
       _mostrarErro('Selecione um cliente.');
       return false;
     }
 
-    if (_enderecoSelecionado == null) {
+    if (_os.serviceAddress == null) {
       _mostrarErro('Selecione um endereço.');
       return false;
     }
 
-    if (_equipamentoSelecionado == null) {
-      _mostrarErro('Selecione ou cadastre um equipamento.');
-      return false;
-    }
-
-    if (relatorio.trim().isEmpty) {
-      _mostrarErro('Preencha o relatório da ordem de serviço.');
+    if (_os.equipment == null || _os.equipment!.isEmpty) {
+      _mostrarErro('Selecione um equipamento.');
       return false;
     }
 
@@ -165,13 +185,7 @@ class _DataOsState extends State<DataOs> {
       if (!mounted) return;
 
       setState(() {
-        clientesDisponiveis = clientes.map((c) {
-          return {
-            'id': c.id,
-            'name': c.name,
-            'phone': c.contact.phone,
-          };
-        }).toList();
+        clientesDisponiveis = clientes;
       });
     } catch (e) {
       debugPrint('Erro ao carregar clientes: $e');
@@ -182,77 +196,127 @@ class _DataOsState extends State<DataOs> {
     }
   }
 
-  Future<void> _abrirCadastroEquipamento([
-    dynamic equipamentoInicial,
-  ]) async {
+  void _selecionarCliente(Client cliente) {
+    _editarOs((os) => os.setClient(cliente));
+
+    _notificar();
+  }
+
+  Future<void> _abrirCadastroEquipamento() async {
     final resultado = await Navigator.push<dynamic>(
       context,
       MaterialPageRoute(
         builder: (routeContext) => EquipmentData(
           osDados: _montarDadosOs(),
-          onSubmit: (dados) => Navigator.pop(routeContext, dados),
+          onSubmit: (dados) {
+            Navigator.pop(routeContext, dados);
+          },
         ),
       ),
     );
 
-    if (resultado != null && mounted) {
-      setState(() => _equipamentoSelecionado = resultado);
+    if (!mounted || resultado == null) return;
+
+    _associarEquipamento(resultado);
+  }
+
+  bool _podeTrocarEquipamento() {
+    if (!_equipamentoBloqueado) return true;
+
+    _mostrarErro('Não é possível trocar um equipamento bloqueado.');
+    return false;
+  }
+
+  void _associarEquipamento(Object equipamento) {
+    if (!_podeTrocarEquipamento()) return;
+
+    _editarOs((os) => os.equipment = _equipamentoDe(equipamento));
+
+    _notificar();
+  }
+
+  Future<void> _confirmarEdicaoEquipamento(dynamic equipamento) async {
+    final confirmou =
+        await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Editar equipamento?'),
+            content: const Text(
+              'As alterações podem substituir os dados deste equipamento. '
+              'Deseja continuar?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('CANCELAR'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(
+                  'EDITAR',
+                  style: TextStyle(color: colors.primary),
+                ),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+
+    if (!confirmou || !mounted) return;
+
+    await _abrirCadastroEquipamento();
+  }
+
+  Future<void> _buscarEquipamento() async {
+    if (!_podeTrocarEquipamento()) return;
+
+    final List<Equipment> equipamentos;
+
+    try {
+      equipamentos = await _equipamentoService.listar();
+    } catch (e) {
+      if (!mounted) return;
+
+      _mostrarErro('Não foi possível carregar os equipamentos.');
+      return;
     }
-  }
-Future<void> _buscarEquipamento() async {
-  final List<Equipment> equipamentos;
 
-  try {
-    equipamentos = await _equipamentoService.listar();
-  } catch (e) {
-    if (!mounted) return;
+    if (!mounted || !_podeTrocarEquipamento()) return;
 
-    _mostrarErro('Não foi possível carregar os equipamentos.');
-    return;
-  }
-
-  if (!mounted) return;
-
-  showModalBottomSheet(
-    context: context,
-    backgroundColor: colors.surfaceContainer,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(24),
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: colors.surfaceContainer,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(24),
+        ),
       ),
-    ),
-    builder: (sheetContext) {
-      return SelectionBottomSheet<Equipment>(
-        title: 'Selecionar equipamento',
-        items: equipamentos,
-        searchText: 'Procurar equipamento',
-        actionText: 'Novo equipamento',
-        itemTitle: (e) => '${e.brand} ${e.model}',
-        itemSubtitle: (e) => 'Nº série ${e.serialNumber}',
-        itemIcon: Icons.scale_outlined,
-        loading: false,
+      builder: (sheetContext) {
+        return SelectionBottomSheet<Equipment>(
+          title: 'Selecionar equipamento',
+          items: equipamentos,
+          searchText: 'Procurar equipamento',
+          actionText: 'Novo equipamento',
+          itemTitle: (e) => '${e.brand} ${e.model}',
+          itemSubtitle: (e) => 'Nº série ${e.serialNumber}',
+          itemIcon: Icons.scale_outlined,
+          loading: false,
+          onAction: () {
+            Navigator.pop(sheetContext);
 
-        onAction: () {
-          Navigator.pop(sheetContext);
-          _abrirCadastroEquipamento();
-        },
+            if (!_podeTrocarEquipamento()) return;
 
-        onSelect: (e) {
-          setState(() {
-            _equipamentoSelecionado = {
-              'id': e.id,
-              'marca': e.brand,
-              'modelo': e.model,
-            };
-          });
-
-          Navigator.pop(sheetContext);
-        },
-      );
-    },
-  );
-}
+            _abrirCadastroEquipamento();
+          },
+          onSelect: (e) {
+            _associarEquipamento(e);
+            Navigator.pop(sheetContext);
+          },
+        );
+      },
+    );
+  }
 
   String _formatDate(DateTime? date) {
     if (date == null) return 'Indefinida';
@@ -303,7 +367,7 @@ Future<void> _buscarEquipamento() async {
   Future<void> _selecionarDataEntrada() async {
     final selecionada = await showDatePicker(
       context: context,
-      initialDate: dataEntrada,
+      initialDate: _os.entryDate,
       firstDate: DateTime(2000),
       lastDate: DateTime.now().add(const Duration(days: 365)),
       helpText: 'Selecione a data de entrada',
@@ -311,21 +375,17 @@ Future<void> _buscarEquipamento() async {
       confirmText: 'Selecionar',
     );
 
-    if (selecionada == null) return;
+    if (selecionada == null || !mounted) return;
 
-    setState(() {
-      dataEntrada = selecionada;
-    });
+    _editarOs((os) => os.entryDate = selecionada);
 
-    widget.onDataEntradaChanged?.call(selecionada);
+    widget.onChanged?.call();
   }
 
   Future<void> _alterarDataSaida() async {
-    final dataInicial = dataSaida ?? DateTime.now();
-
     final selecionada = await showDatePicker(
       context: context,
-      initialDate: dataInicial,
+      initialDate: _os.exitDate ?? DateTime.now(),
       firstDate: DateTime(2000),
       lastDate: DateTime.now().add(const Duration(days: 365)),
       helpText: 'Alterar data de saída',
@@ -333,32 +393,25 @@ Future<void> _buscarEquipamento() async {
       confirmText: 'Salvar',
     );
 
-    if (selecionada == null) return;
+    if (selecionada == null || !mounted) return;
 
-    setState(() {
-      dataSaida = selecionada;
-    });
+    _editarOs((os) => os.exitDate = selecionada);
 
-    widget.onDataSaidaChanged?.call(selecionada);
+    widget.onChanged?.call();
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Data de saída alterada com sucesso.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      _mostrarErro('Data de saída alterada com sucesso.');
     }
   }
 
   Future<void> _editarRelatorio() async {
-    _relatorioController.text = relatorio;
+    _relatorioController.text = _os.report;
 
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) {
+      builder: (modalContext) {
         return StatefulBuilder(
           builder: (context, setModalState) {
             return Padding(
@@ -417,37 +470,34 @@ Future<void> _buscarEquipamento() async {
                         controller: _relatorioController,
                         autofocus: true,
                         maxLines: 7,
-                        maxLength: 256,
+                        maxLength: ServiceOrder.reportLimit,
                         textCapitalization: TextCapitalization.sentences,
-                        decoration:
-                            customInputDecoration(
-                              hintText: 'Digite observações sobre a OS...',
-                            ).copyWith(
-                              alignLabelWithHint: true,
-                              counterStyle: TextStyle(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
+                        decoration: customInputDecoration(
+                          hintText: 'Digite observações sobre a OS...',
+                        ).copyWith(
+                          alignLabelWithHint: true,
+                          counterStyle: TextStyle(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
                         onChanged: (value) {
                           setModalState(() {});
 
-                          setState(() {
-                            relatorio = value;
-                          });
+                          _editarOs((os) => os.report = value);
 
-                          widget.onRelatorioChanged?.call(value);
+                          widget.onChanged?.call();
                         },
                       ),
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: () {
+                            Navigator.pop(modalContext);
+                          },
                           icon: const Icon(Icons.check),
                           label: const Text(
                             'Concluir edição',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                           style: ElevatedButton.styleFrom(
                             elevation: 3,
@@ -473,7 +523,9 @@ Future<void> _buscarEquipamento() async {
     );
   }
 
-  void _abrirListaClientes() {
+  Future<void> _abrirListaClientes() async {
+    if (!mounted) return;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: colors.surface,
@@ -483,45 +535,78 @@ Future<void> _buscarEquipamento() async {
           top: Radius.circular(24),
         ),
       ),
-      builder: (context) {
-        return SelectionBottomSheet<Map<String, dynamic>>(
+      builder: (sheetContext) {
+        return SelectionBottomSheet<Client>(
           title: 'Selecionar cliente',
           items: clientesDisponiveis,
           searchText: 'Procurar cliente',
           actionText: 'Novo cliente',
-          itemTitle: (cliente) => cliente['name'].toString(),
-          itemSubtitle: (cliente) => cliente['phone'].toString(),
+          itemTitle: (c) => c.name,
+          itemSubtitle: (c) => c.contact.phone,
           itemIcon: Icons.person_outline,
           loading: false,
           onAction: () async {
-            Navigator.pop(context);
+            Navigator.pop(sheetContext);
 
-            final novoCliente =
-                await Navigator.push<Map<String, dynamic>>(
+            final retorno = await Navigator.push<dynamic>(
               context,
               MaterialPageRoute(
-                builder: (context) =>
-                    const PersonRegistration(
+                builder: (_) => const PersonRegistration(
                   retornarDadosAoFechar: true,
+                  abertoPelaOS: true,
                 ),
               ),
             );
 
-            if (novoCliente != null) {
+            if (retorno == null || !mounted) return;
+
+            final idCliente =
+                retorno is Map ? retorno['id']?.toString() : null;
+
+            if (idCliente == null || idCliente.isEmpty) {
+              _mostrarErro(
+                'Não foi possível identificar o cliente cadastrado.',
+              );
+              return;
+            }
+
+            try {
+              final clientes = await _clienteService.listar();
+
+              if (!mounted) return;
+
               setState(() {
-                clientesDisponiveis.add(novoCliente);
-                clienteSelecionado = novoCliente;
-                _enderecoSelecionado = null;
+                clientesDisponiveis = clientes;
               });
+
+              Client? clienteEncontrado;
+
+              for (final cliente in clientes) {
+                if (cliente.id.toString() == idCliente) {
+                  clienteEncontrado = cliente;
+                  break;
+                }
+              }
+
+              if (clienteEncontrado == null) {
+                _mostrarErro('Cliente cadastrado não foi encontrado.');
+                return;
+              }
+
+              _selecionarCliente(clienteEncontrado);
+            } catch (e) {
+              debugPrint('Erro ao atualizar clientes: $e');
+
+              if (mounted) {
+                _mostrarErro(
+                  'Não foi possível atualizar a lista de clientes.',
+                );
+              }
             }
           },
           onSelect: (cliente) {
-            setState(() {
-              clienteSelecionado = cliente;
-              _enderecoSelecionado = null;
-            });
-
-            Navigator.pop(context);
+            _selecionarCliente(cliente);
+            Navigator.pop(sheetContext);
           },
         );
       },
@@ -529,24 +614,22 @@ Future<void> _buscarEquipamento() async {
   }
 
   Future<void> _abrirListaEnderecos() async {
+    final cliente = _os.client;
+
+    if (cliente == null) return;
+
     final List<Address> enderecos;
 
     try {
-      enderecos = await _enderecoService.listar(
-        clienteSelecionado!['id'].toString(),
+      enderecos = await _enderecoService.getByClientId(
+        cliente.id.toString(),
       );
     } catch (e) {
+      debugPrint('Erro ao carregar endereços: $e');
+
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Não foi possível carregar os endereços.',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-
+      _mostrarErro('Não foi possível carregar os endereços.');
       return;
     }
 
@@ -561,48 +644,56 @@ Future<void> _buscarEquipamento() async {
           top: Radius.circular(24),
         ),
       ),
-      builder: (context) {
+      builder: (sheetContext) {
         return SelectionBottomSheet<Address>(
           title: 'Selecionar endereço',
           items: enderecos,
           searchText: 'Procurar endereço',
           actionText: 'Novo endereço',
-          itemTitle: (endereco) =>
-              '${endereco.publicPlace}, ${endereco.number}, '
-              '${endereco.complement}',
-          itemSubtitle: (endereco) =>
-              '${endereco.city} - ${endereco.uf.name}'
-              '${endereco.zipCode.isEmpty ? '' : ' • CEP ${endereco.zipCode}'}',
+          itemTitle: (e) => '${e.publicPlace}, ${e.number}, ${e.complement}',
+          itemSubtitle: (e) =>
+              '${e.city} - ${e.uf.name}'
+              '${e.zipCode.isEmpty ? '' : ' • CEP ${e.zipCode}'}',
           itemIcon: Icons.location_on_outlined,
           loading: false,
           onAction: () async {
-            Navigator.pop(context);
+            Navigator.pop(sheetContext);
 
             final novo = await Navigator.push<Address>(
               context,
               MaterialPageRoute(
-                builder: (_) => const PersonRegistrationAddress(),
+                builder: (_) => const PersonRegistrationAddress(
+                  abertoPelaOS: true,
+                ),
               ),
             );
 
-            if (novo == null) return;
-            final salvo = await _enderecoService.salvar(
-              clienteSelecionado!['id'].toString(),
-              novo,
-            );
+            if (novo == null || !mounted) return;
 
-            if (!mounted) return;
+            try {
+              await _enderecoService.save(
+                cliente.id.toString(),
+                novo,
+              );
 
-            setState(() {
-              _enderecoSelecionado = novo;
-            });
+              if (!mounted) return;
+
+              _editarOs((os) => os.setServiceAddress(novo));
+
+              _notificar();
+            } catch (e) {
+              debugPrint('Erro ao salvar endereço: $e');
+
+              if (mounted) {
+                _mostrarErro('Não foi possível salvar o endereço.');
+              }
+            }
           },
           onSelect: (endereco) {
-            setState(() {
-              _enderecoSelecionado = endereco;
-            });
+            _editarOs((os) => os.setServiceAddress(endereco));
 
-            Navigator.pop(context);
+            _notificar();
+            Navigator.pop(sheetContext);
           },
         );
       },
@@ -611,20 +702,21 @@ Future<void> _buscarEquipamento() async {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 18,
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 18,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 18,
       ),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 650),
           child: Column(
             spacing: 24,
-            children: [
-              
-              _buildFormCard(),
-            ],
+            children: [_buildFormCard()],
           ),
         ),
       ),
@@ -632,6 +724,8 @@ Future<void> _buscarEquipamento() async {
   }
 
   Widget _buildFormCard() {
+    final relatorio = _os.report;
+
     return Card(
       color: Colors.white,
       elevation: 8,
@@ -648,37 +742,32 @@ Future<void> _buscarEquipamento() async {
           spacing: 18,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-             _buildSectionTitle(
+            _buildSectionTitle(
               'Informações da ordem de serviço',
               'Insira os dados da ordem de serviço.',
             ),
             _buildClienteEnderecoLabel(
-              'Cliente *',
+              'Cliente*',
               onAdd: _abrirListaClientes,
-              addLabel: 'Adicionar cliente',
+              addLabel: 'Adicionar Cliente',
+              icon: Icons.person_outline,
             ),
             _buildClienteSelecionado(),
-
             _buildClienteEnderecoLabel(
-              'Endereço *',
-              onAdd: clienteSelecionado == null
-                  ? null
-                  : _abrirListaEnderecos,
+              'Endereço*',
+              onAdd: _os.client == null ? null : _abrirListaEnderecos,
               addLabel: 'Adicionar Endereço',
+              icon: Icons.home_outlined,
+              dicaDesabilitado: 'Selecione um cliente primeiro.',
             ),
             _buildEnderecoSelecionado(),
-
             EquipmentSection(
-              equipamento: _equipamentoSelecionado,
+              equipamento: _equipamentoParaSecao,
               onBuscar: _buscarEquipamento,
-              onOpenCadastro: () =>
-                  _abrirCadastroEquipamento(_equipamentoSelecionado),
-              onEdit: (equip) => _abrirCadastroEquipamento(equip),
+              onOpenCadastro: _abrirCadastroEquipamento,
+              onEdit: (_) => _abrirCadastroEquipamento(),
             ),
-
-            if (!_formHabilitado)
-              _buildAvisoSelecioneCliente(),
-
+            if (!_formHabilitado) _buildAvisoSelecioneCliente(),
             Opacity(
               opacity: _formHabilitado ? 1.0 : 0.4,
               child: AbsorbPointer(
@@ -697,8 +786,7 @@ Future<void> _buscarEquipamento() async {
                       children: [
                         Expanded(
                           child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             spacing: 8,
                             children: [
                               _buildFieldLabel(
@@ -706,29 +794,24 @@ Future<void> _buscarEquipamento() async {
                                 'Entrada',
                               ),
                               InkWell(
-                                borderRadius:
-                                    BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(14),
                                 onTap: _selecionarDataEntrada,
                                 child: InputDecorator(
-                                  decoration:
-                                      customInputDecoration(
-                                        hintText: 'Data',
-                                      ).copyWith(
-                                        suffixIcon: const Icon(
-                                          Icons.calendar_month_outlined,
-                                          size: 20,
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 14,
-                                            ),
-                                      ),
-                                  child: Text(
-                                    _formatDate(dataEntrada),
-                                    style: const TextStyle(
-                                      fontSize: 14,
+                                  decoration: customInputDecoration(
+                                    hintText: 'Data',
+                                  ).copyWith(
+                                    suffixIcon: const Icon(
+                                      Icons.calendar_month_outlined,
+                                      size: 20,
                                     ),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 14,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    _formatDate(_os.entryDate),
+                                    style: const TextStyle(fontSize: 14),
                                   ),
                                 ),
                               ),
@@ -737,8 +820,7 @@ Future<void> _buscarEquipamento() async {
                         ),
                         Expanded(
                           child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             spacing: 8,
                             children: [
                               _buildFieldLabel(
@@ -746,8 +828,7 @@ Future<void> _buscarEquipamento() async {
                                 'Saída',
                               ),
                               InkWell(
-                                borderRadius:
-                                    BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(14),
                                 onTap: _alterarDataSaida,
                                 child: InputDecorator(
                                   decoration: customInputDecoration(
@@ -755,7 +836,7 @@ Future<void> _buscarEquipamento() async {
                                   ).copyWith(
                                     filled: true,
                                     fillColor: colors.surfaceContainerLow,
-                                    suffixIcon: dataSaida == null
+                                    suffixIcon: _os.exitDate == null
                                         ? Icon(
                                             Icons.hourglass_empty,
                                             color: Colors.blueGrey.shade400,
@@ -766,19 +847,18 @@ Future<void> _buscarEquipamento() async {
                                             color: Colors.blueGrey.shade400,
                                             size: 20,
                                           ),
-                                    contentPadding:
-                                        const EdgeInsets.symmetric(
+                                    contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 12,
                                       vertical: 14,
                                     ),
                                   ),
                                   child: Text(
-                                    dataSaida == null
+                                    _os.exitDate == null
                                         ? 'Indefinida'
-                                        : _formatDate(dataSaida),
+                                        : _formatDate(_os.exitDate),
                                     style: TextStyle(
                                       fontSize: 14,
-                                      color: dataSaida == null
+                                      color: _os.exitDate == null
                                           ? Colors.blueGrey.shade600
                                           : colors.onSurface,
                                     ),
@@ -790,7 +870,7 @@ Future<void> _buscarEquipamento() async {
                         ),
                       ],
                     ),
-                    if (dataSaida != null) ...[
+                    if (_os.exitDate != null)
                       Row(
                         spacing: 6,
                         children: [
@@ -808,37 +888,28 @@ Future<void> _buscarEquipamento() async {
                           ),
                         ],
                       ),
-                    ],
-                    _buildFieldLabel(
-                      Icons.sync_alt,
-                      'Status',
-                    ),
+                    _buildFieldLabel(Icons.sync_alt, 'Status'),
                     _buildStatusField(),
                     _buildFieldLabel(
                       Icons.description_outlined,
-                      'Relatório',
+                      'Relatório *',
                     ),
                     InkWell(
                       onTap: _editarRelatorio,
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
                         width: double.infinity,
-                        constraints: const BoxConstraints(
-                          minHeight: 130,
-                        ),
+                        constraints: const BoxConstraints(minHeight: 130),
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          border: Border.all(
-                            color: Colors.grey.shade400,
-                          ),
+                          border: Border.all(color: Colors.grey.shade400),
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: relatorio.isEmpty
                             ? Row(
                                 spacing: 6,
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Icon(
                                     Icons.edit_note,
@@ -848,8 +919,7 @@ Future<void> _buscarEquipamento() async {
                                     child: Text(
                                       'Toque para adicionar observações...',
                                       style: TextStyle(
-                                        color:
-                                            colors.onSurfaceVariant,
+                                        color: colors.onSurfaceVariant,
                                         fontSize: 15,
                                       ),
                                     ),
@@ -858,8 +928,7 @@ Future<void> _buscarEquipamento() async {
                               )
                             : Column(
                                 spacing: 18,
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     relatorio,
@@ -869,8 +938,7 @@ Future<void> _buscarEquipamento() async {
                                     ),
                                   ),
                                   Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.end,
+                                    mainAxisAlignment: MainAxisAlignment.end,
                                     children: [
                                       Icon(
                                         Icons.edit_outlined,
@@ -884,7 +952,7 @@ Future<void> _buscarEquipamento() async {
                       ),
                     ),
                     Text(
-                      '${relatorio.length}/256 caracteres',
+                      '${relatorio.length}/${ServiceOrder.reportLimit} caracteres',
                       style: TextStyle(
                         fontSize: 12,
                         color: colors.onSurfaceVariant,
@@ -896,9 +964,7 @@ Future<void> _buscarEquipamento() async {
                         onPressed: _formValido
                             ? () {
                                 if (!_validarFormulario()) return;
-
-                                DefaultTabController.of(context)
-                                    .animateTo(1);
+                                widget.avancarTab?.call();
                               }
                             : null,
                         icon: const Icon(Icons.build),
@@ -913,13 +979,9 @@ Future<void> _buscarEquipamento() async {
                           elevation: _formValido ? 3 : 0,
                           backgroundColor: colors.primary,
                           foregroundColor: colors.onSecondary,
-                          disabledBackgroundColor:
-                              colors.surfaceContainerLow,
-                          disabledForegroundColor:
-                              colors.onSurfaceVariant,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 18,
-                          ),
+                          disabledBackgroundColor: colors.surfaceContainerLow,
+                          disabledForegroundColor: colors.onSurfaceVariant,
+                          padding: const EdgeInsets.symmetric(vertical: 18),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
@@ -950,34 +1012,42 @@ Future<void> _buscarEquipamento() async {
     String text, {
     VoidCallback? onAdd,
     String addLabel = 'Adicionar',
+    required IconData icon,
+    String? dicaDesabilitado,
   }) {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
       children: [
-        Text(
-          text,
-          style: TextStyle(
-            color: colors.onSurface,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
+        Row(
+          children: [
+            SectionLabel(icon: icon, text: text),
+            const Spacer(),
+            ElevatedButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(addLabel),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.secondary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+          ],
         ),
-        const Spacer(),
-        if (onAdd != null || addLabel.isNotEmpty)
-          ElevatedButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add, size: 18),
-            label: Text(addLabel),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: colors.secondary,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 10,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
+        if (onAdd == null && dicaDesabilitado != null)
+          Text(
+            dicaDesabilitado,
+            style: TextStyle(
+              fontSize: 12,
+              color: colors.onSurfaceVariant,
             ),
           ),
       ],
@@ -985,7 +1055,9 @@ Future<void> _buscarEquipamento() async {
   }
 
   Widget _buildClienteSelecionado() {
-    if (clienteSelecionado == null) {
+    final cliente = _os.client;
+
+    if (cliente == null) {
       return const SizedBox.shrink();
     }
 
@@ -995,19 +1067,14 @@ Future<void> _buscarEquipamento() async {
       decoration: BoxDecoration(
         color: colors.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(14),
-        
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.person,
-            color: colors.secondary,
-          ),
+          Icon(Icons.person, color: colors.secondary),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Cliente selecionado',
@@ -1018,7 +1085,7 @@ Future<void> _buscarEquipamento() async {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  clienteSelecionado!['name'],
+                  cliente.name,
                   style: TextStyle(
                     color: colors.onSurface,
                     fontSize: 16,
@@ -1030,10 +1097,7 @@ Future<void> _buscarEquipamento() async {
           ),
           IconButton(
             onPressed: _abrirListaClientes,
-            icon: Icon(
-              Icons.sync_alt,
-              color: colors.secondary,
-            ),
+            icon: Icon(Icons.sync_alt, color: colors.secondary),
             tooltip: 'Trocar cliente',
           ),
         ],
@@ -1042,7 +1106,7 @@ Future<void> _buscarEquipamento() async {
   }
 
   Widget _buildEnderecoSelecionado() {
-    final endereco = _enderecoSelecionado;
+    final endereco = _os.serviceAddress;
 
     if (endereco == null) {
       return const SizedBox.shrink();
@@ -1057,15 +1121,11 @@ Future<void> _buscarEquipamento() async {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.location_on,
-            color: colors.secondary,
-          ),
+          Icon(Icons.location_on, color: colors.secondary),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Endereço selecionado',
@@ -1076,7 +1136,7 @@ Future<void> _buscarEquipamento() async {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  formatarEndereco(endereco),
+                  _formatarEnderecoServico(endereco),
                   style: TextStyle(
                     color: colors.onSurface,
                     fontSize: 16,
@@ -1088,10 +1148,7 @@ Future<void> _buscarEquipamento() async {
           ),
           IconButton(
             onPressed: _abrirListaEnderecos,
-            icon: Icon(
-              Icons.sync_alt,
-              color: colors.primary,
-            ),
+            icon: Icon(Icons.sync_alt, color: colors.primary),
             tooltip: 'Trocar endereço',
           ),
         ],
@@ -1117,7 +1174,8 @@ Future<void> _buscarEquipamento() async {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Selecione um cliente para liberar os demais campos.',
+              'Selecione um cliente para preencher o andamento da OS '
+              '(datas, status e relatório).',
               style: TextStyle(
                 fontSize: 13,
                 color: Colors.amber.shade900,
@@ -1129,21 +1187,24 @@ Future<void> _buscarEquipamento() async {
     );
   }
 
-  Widget _buildSectionTitle(
-    String title,
-    String subtitle,
-  ) {
+  Widget _buildSectionTitle(String title, String subtitle) {
     return Column(
       spacing: 6,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: colors.onSurface,
-          ),
+        Row(
+          children: [
+            Icon(Icons.description, color: colors.secondary),
+            const SizedBox(width: 8),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: colors.onSurface,
+              ),
+            ),
+          ],
         ),
         Text(
           subtitle,
@@ -1156,18 +1217,11 @@ Future<void> _buscarEquipamento() async {
     );
   }
 
-  Widget _buildFieldLabel(
-    IconData icon,
-    String label,
-  ) {
+  Widget _buildFieldLabel(IconData icon, String label) {
     return Row(
       spacing: 6,
       children: [
-        Icon(
-          icon,
-          size: 20,
-          color: colors.primary,
-        ),
+        Icon(icon, size: 20, color: colors.primary),
         Text(
           label,
           style: TextStyle(
@@ -1181,7 +1235,17 @@ Future<void> _buscarEquipamento() async {
   }
 
   Widget _buildStatusField() {
-    if (status == 'CONCLUIDA') {
+    final status = _os.status;
+
+    final opcoes = ServiceOrderStatus.values
+        .where(
+          (s) =>
+              s != ServiceOrderStatus.CONCLUIDA ||
+              status == ServiceOrderStatus.CONCLUIDA,
+        )
+        .toList();
+
+    if (!editableStatuses.contains(status)) {
       return InputDecorator(
         decoration: customInputDecoration(
           hintText: 'Status',
@@ -1200,13 +1264,13 @@ Future<void> _buscarEquipamento() async {
               width: 9,
               height: 9,
               decoration: BoxDecoration(
-                color: _statusColor(status),
+                color: _statusColor(status.name),
                 shape: BoxShape.circle,
               ),
             ),
             const SizedBox(width: 8),
             Text(
-              _statusLabel(status),
+              _statusLabel(status.name),
               style: TextStyle(
                 fontSize: 14,
                 color: colors.onSurface,
@@ -1218,15 +1282,13 @@ Future<void> _buscarEquipamento() async {
       );
     }
 
-    return DropdownButtonFormField<String>(
+    return DropdownButtonFormField<ServiceOrderStatus>(
       value: status,
       decoration: customInputDecoration(
         hintText: 'Selecione o status',
       ),
-      items: editableStatuses.map((value) {
-        final color = _statusColor(value);
-
-        return DropdownMenuItem<String>(
+      items: opcoes.map((value) {
+        return DropdownMenuItem<ServiceOrderStatus>(
           value: value,
           child: Row(
             children: [
@@ -1234,12 +1296,12 @@ Future<void> _buscarEquipamento() async {
                 width: 9,
                 height: 9,
                 decoration: BoxDecoration(
-                  color: color,
+                  color: _statusColor(value.name),
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 6),
-              Text(_statusLabel(value)),
+              Text(_statusLabel(value.name)),
             ],
           ),
         );
@@ -1247,40 +1309,10 @@ Future<void> _buscarEquipamento() async {
       onChanged: (value) {
         if (value == null) return;
 
-        setState(() {
-          status = value;
-        });
+        _editarOs((os) => os.changeStatus(value));
 
-        widget.onStatusChanged?.call(value);
+        widget.onChanged?.call();
       },
     );
   }
 }
-
-Widget _buildSectionTitle(
-    String title,
-    String subtitle,
-  ) {
-    final colors = custom_colors.colorScheme;
-    return Column(
-      spacing: 6,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: colors.onSurface,
-          ),
-        ),
-        Text(
-          subtitle,
-          style: TextStyle(
-            fontSize: 14,
-            color: colors.onSurfaceVariant,
-          ),
-        ),
-      ],
-    );
-  }

@@ -1,11 +1,9 @@
 import 'package:intl/intl.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 class Dinheiro {
   final int centavos;
 
-  Dinheiro(int centavos)
-      : centavos = centavos < 0 ? 0 : centavos; 
+  Dinheiro(int centavos) : centavos = centavos < 0 ? 0 : centavos;
 
   factory Dinheiro.fromReais(double reais) {
     if (reais < 0) return Dinheiro(0);
@@ -14,14 +12,23 @@ class Dinheiro {
   }
 
   factory Dinheiro.fromTexto(String texto) {
-    if (texto.trim().isEmpty) return Dinheiro(0);
+    if (texto.trim().isEmpty) {
+      return Dinheiro(0);
+    }
 
-    String limpo = texto.replaceAll(RegExp(r'[^\d,\.]'), '').trim();
-    if (limpo.isEmpty) return Dinheiro(0);
+    String limpo = texto.replaceAll(RegExp(r'[^\d,.]'), '');
 
-    limpo = limpo.replaceAll(',', '.');
+    if (limpo.isEmpty) {
+      return Dinheiro(0);
+    }
+
+    // Formato brasileiro: 1.234,56
+    if (limpo.contains(',')) {
+      limpo = limpo.replaceAll('.', '').replaceAll(',', '.');
+    }
 
     final valorDouble = double.tryParse(limpo) ?? 0.0;
+
     return Dinheiro.fromReais(valorDouble);
   }
 
@@ -49,7 +56,8 @@ class Dinheiro {
 
   static int _inteiro(Object? valor) {
     if (valor is int) return valor < 0 ? 0 : valor;
-    if (valor is double) return (valor * 100).round() < 0 ? 0 : (valor * 100).round();
+    if (valor is double)
+      return (valor * 100).round() < 0 ? 0 : (valor * 100).round();
     return int.tryParse((valor ?? '').toString().trim()) ?? 0;
   }
 
